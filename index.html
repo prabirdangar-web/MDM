@@ -458,6 +458,10 @@ function tab(t){document.querySelectorAll(".pg").forEach(p=>p.classList.toggle("
 const firebaseConfig={apiKey:"AIzaSyCiqQFsnbSi6eCgUI_W3NTybzIkRmCI_54",authDomain:"tfhs-portal.firebaseapp.com",projectId:"tfhs-portal",storageBucket:"tfhs-portal.firebasestorage.app",messagingSenderId:"316041012204",appId:"1:316041012204:web:04ee8b19374c60f63716c9"};
 firebase.initializeApp(firebaseConfig);
 const auth=firebase.auth(),db=firebase.firestore(),COL="mdmMonths",ALLOWED=["admin","staff","teacher"];
+try{db.settings({experimentalAutoDetectLongPolling:true,useFetchStreams:false,merge:true})}catch(e){console.warn(e)}
+/* wait at most ms for a promise, so the login never hangs silently */
+const withTimeout=(p,ms)=>Promise.race([p,new Promise((_,rj)=>setTimeout(()=>rj(Object.assign(new Error("Connection timed out"),{code:"timeout"})),ms))]);
+const netMsg=x=>/unavailable|timeout|network|offline/i.test((x.code||"")+" "+(x.message||""))?"Cannot reach the server. Check internet / VPN / antivirus, then retry.":/permission-denied/.test(x.code||"")?"Permission denied: ask admin to set your role to staff or teacher.":(x.code?x.code+": ":"")+x.message;
 const isAdm=()=>ROLE==="admin";
 const MN=["January","February","March","April","May","June","July","August","September","October","November","December"];
 const mname=ym=>{const[y,m]=ym.split("-").map(Number);return MN[m-1]+" "+y};
@@ -466,19 +470,19 @@ const lmsg=t=>{$("lmsg").textContent=t||""};
 function showLogin(){$("login").style.display="flex";$("sbar").style.display="none"}
 async function doLogin(e){e.preventDefault();lmsg("");
  try{await auth.signInWithEmailAndPassword($("le").value.trim(),$("lp").value)}
- catch(x){lmsg(/invalid|wrong|user-not-found|credential/.test(x.code)?"Wrong email or password.":/too-many/.test(x.code)?"Too many attempts. Try later or reset your password.":/network/.test(x.code)?"No internet connection.":x.message)}}
+ catch(x){lmsg(/invalid|wrong|user-not-found|credential/.test(x.code)?"Wrong email or password.":/too-many/.test(x.code)?"Too many attempts. Try later or reset your password.":/network/.test(x.code)?"No internet connection. Check network / VPN / antivirus.":x.message)}}
 async function forgot(){const em=$("le").value.trim();if(!em){lmsg("Type your email first, then tap Forgot password.");return}
  try{await auth.sendPasswordResetEmail(em);lmsg("");alert("Password reset email sent to "+em)}catch(x){lmsg(x.message)}}
 async function logout(){if(dirty&&!confirm("You have unsaved changes. Logout anyway?"))return;dirty=false;await auth.signOut()}
 auth.onAuthStateChanged(async u=>{
  if(!u){ME=null;ROLE=null;showLogin();return}
- try{const d=await db.collection("users").doc(u.uid).get(),r=d.exists?d.data().role:null;
+ lmsg("Checking account…");try{const d=await withTimeout(db.collection("users").doc(u.uid).get(),15000),r=d.exists?d.data().role:null;
   if(!ALLOWED.includes(r)){const m="Access denied: this account has no MDM access (role: "+(r||"none")+"). Ask the admin.";await auth.signOut();lmsg(m);return}
-  ME=u;ROLE=r;$("login").style.display="none";$("sbar").style.display="flex";await startApp()
- }catch(x){lmsg("Could not verify your account: "+x.message)}});
+  lmsg("");ME=u;ROLE=r;$("login").style.display="none";$("sbar").style.display="flex";await startApp()
+ }catch(x){lmsg("Could not verify your account: "+netMsg(x))}});
 async function startApp(){
  let ym=null;
- try{const q=await db.collection(COL).orderBy("ym","desc").limit(1).get();if(!q.empty)ym=q.docs[0].id}catch(e){console.error(e)}
+ try{const q=await withTimeout(db.collection(COL).orderBy("ym","desc").limit(1).get(),15000);if(!q.empty)ym=q.docs[0].id}catch(e){console.error(e)}
  await openMonth(ym||DATA.cfg.ym,true);tab("m")}
 function uiStatus(){const b=$("sv");if(!b)return;const L=!!(S&&S.locked);b.textContent=L?"Locked":(dirty?"Save ●":"Save");b.classList.toggle("dirty",dirty&&!L);b.disabled=L;if($("mon")&&S)$("mon").value=S.cfg.ym;const k=$("lk");if(k){k.textContent=L?(isAdm()?"🔓 Unlock":"🔒 Locked"):"🔒 Lock";k.disabled=L&&!isAdm();k.classList.toggle("lkd",L)}}
 window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
